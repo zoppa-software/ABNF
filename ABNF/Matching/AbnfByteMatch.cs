@@ -50,22 +50,30 @@ public sealed class AbnfByteMatch
     public string ToTreeString(string indent = "")
     {
         var sb = new StringBuilder();
+
+        // ツリー形式での出力のためのスタックを初期化します。
         var pending = new Stack<(AbnfByteMatch Match, int Indentation)>();
         pending.Push((this, 0));
+
         while (pending.Count > 0) {
+            // スタックから一致結果を取り出し、ツリー形式で出力します。
             var (match, indentation) = pending.Pop();
+
+            // 一致結果のバイト範囲を取得し、UTF-8 としてデコードします。
             var bytes = match.Source.Slice(match.Offset, match.Length);
             var content = MemoryMarshal.TryGetArray(bytes, out var segment) && segment.Array is { } array
                 ? Encoding.UTF8.GetString(array, segment.Offset, segment.Count)
                 : Encoding.UTF8.GetString(bytes.ToArray());
 
+            // ツリー形式での出力のために、インデント付きで一致結果を追加します。
             sb.Append(indent).Append(' ', indentation).Append(match.RuleName)
                 .Append(" [").Append(match.Offset).Append(", ").Append(match.Offset + match.Length)
                 .Append(") ").AppendLine(content);
 
             // 逆順で積み、元の照合順で子規則を出力します。
-            for (var index = match.Children.Count - 1; index >= 0; index--)
+            for (var index = match.Children.Count - 1; index >= 0; index--) {
                 pending.Push((match.Children[index], indentation + 2));
+            }
         }
         return sb.ToString();
     }
