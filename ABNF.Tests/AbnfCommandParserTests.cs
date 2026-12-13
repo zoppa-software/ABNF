@@ -15,7 +15,7 @@ public class AbnfCommandParserTests
             """;
 
         var match = Assert.IsType<AbnfByteMatch>(
-            new AbnfCommandParser().Parse(grammar, "command", ["--name", "猫"]));
+            AbnfCommandParser.Parse(grammar, "command", ["--name", "猫"]));
 
         Assert.Equal(("command", 0, 10), (match.RuleName, match.Offset, match.Length));
         Assert.Collection(match.Children,
@@ -27,7 +27,7 @@ public class AbnfCommandParserTests
     public void ParsesNoArgumentsAsEmptyInput()
     {
         var match = Assert.IsType<AbnfByteMatch>(
-            new AbnfCommandParser().Parse("command = [%x61]", "command", []));
+            AbnfCommandParser.Parse("command = [%x61]", "command", []));
 
         Assert.Equal(0, match.Length);
     }
@@ -39,6 +39,6 @@ public class AbnfCommandParserTests
     {
         const string grammar = """command = %s"--help" """;
 
-        Assert.Null(new AbnfCommandParser().Parse(grammar, "command", args));
+        Assert.Null(AbnfCommandParser.Parse(grammar, "command", args));
     }
 }

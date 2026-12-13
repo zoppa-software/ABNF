@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Abnf;
@@ -49,9 +50,22 @@ public sealed class AbnfByteMatch
     public string ToTreeString(string indent = "")
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"{indent}{RuleName} [{Offset}, {Offset + Length}) {Encoding.UTF8.GetString(Source.Slice(Offset, Length).ToArray())}");
-        foreach (var child in Children) {
-            sb.Append(child.ToTreeString(indent + "  "));
+        var pending = new Stack<(AbnfByteMatch Match, int Indentation)>();
+        pending.Push((this, 0));
+        while (pending.Count > 0) {
+            var (match, indentation) = pending.Pop();
+            var bytes = match.Source.Slice(match.Offset, match.Length);
+            var content = MemoryMarshal.TryGetArray(bytes, out var segment) && segment.Array is { } array
+                ? Encoding.UTF8.GetString(array, segment.Offset, segment.Count)
+                : Encoding.UTF8.GetString(bytes.ToArray());
+
+            sb.Append(indent).Append(' ', indentation).Append(match.RuleName)
+                .Append(" [").Append(match.Offset).Append(", ").Append(match.Offset + match.Length)
+                .Append(") ").AppendLine(content);
+
+            // 逆順で積み、元の照合順で子規則を出力します。
+            for (var index = match.Children.Count - 1; index >= 0; index--)
+                pending.Push((match.Children[index], indentation + 2));
         }
         return sb.ToString();
     }
