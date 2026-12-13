@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms</value>
+  </resheader>
+  <data name="EmptySource" xml:space="preserve">
+    <value>規則または空行が必要です。</value>
+  </data>
+  <data name="RuleMustStartAtLineBeginning" xml:space="preserve">
+    <value>規則名は行頭から始めてください。</value>
+  </data>
+  <data name="RuleRequiresLineEnding" xml:space="preserve">
+    <value>規則の末尾に改行が必要です。</value>
+  </data>
+  <data name="InvalidRepetitionBounds" xml:space="preserve">
+    <value>反復の上限は下限以上である必要があります。</value>
+  </data>
+  <data name="ExcessiveNesting" xml:space="preserve">
+    <value>入れ子が深すぎます。</value>
+  </data>
+  <data name="ExpectedValuePrefix" xml:space="preserve">
+    <value>数値または文字列の接頭辞が必要です。</value>
+  </data>
+  <data name="ExpectedPrintableCharacterOrClosing" xml:space="preserve">
+    <value>印字可能な ASCII 文字または「{0}」が必要です。</value>
+  </data>
+  <data name="InvalidNumericRange" xml:space="preserve">
+    <value>数値範囲の終点は始点以上である必要があります。</value>
+  </data>
+  <data name="ExpectedDigit" xml:space="preserve">
+    <value>{0} 進数の数字が必要です。</value>
+  </data>
+  <data name="ExpectedRuleNameOrElement" xml:space="preserve">
+    <value>規則名または文法要素が必要です。</value>
+  </data>
+  <data name="ExpectedLineFeed" xml:space="preserve">
+    <value>改行が必要です。</value>
+  </data>
+  <data name="ExpectedCharacter" xml:space="preserve">
+    <value>「{0}」が必要です。</value>
+  </data>
+  <data name="MissingBaseRule" xml:space="preserve">
+    <value>追加定義「{0}」の前に通常定義が必要です。</value>
+  </data>
+  <data name="DuplicateBaseRule" xml:space="preserve">
+    <value>規則「{0}」の通常定義が重複しています。</value>
+  </data>
+  <data name="UndefinedStartRule" xml:space="preserve">
+    <value>開始規則「{0}」が定義されていません。</value>
+  </data>
+  <data name="UndefinedReferencedRule" xml:space="preserve">
+    <value>規則「{0}」が定義されていません。</value>
+  </data>
+  <data name="UnsupportedProse" xml:space="preserve">
+    <value>自由記述の要素はバイト列と照合できません。</value>
+  </data>
+  <data name="UnsupportedExpression" xml:space="preserve">
+    <value>式「{0}」はバイト列と照合できません。</value>
+  </data>
+  <data name="ParseErrorWithLocation" xml:space="preserve">
+    <value>{0} 行 {1} 列: {2}</value>
+  </data>
+</root>

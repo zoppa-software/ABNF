@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ABNF パーサーの処理フロー</title>
+<style>
+  :root { color-scheme: light; --ink: #172536; --muted: #485a6b; --paper: #fff; --bg: #eef3f5; --line: #cad6dd; --accent: #006355; --code: #102939; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.8 system-ui, sans-serif; }
+  header { background: var(--code); color: white; padding: 3rem max(1.25rem, calc((100% - 64rem) / 2)); }
+  header p { max-width: 48rem; margin-bottom: 0; color: #dcebf1; }
+  h1, h2, h3 { line-height: 1.35; }
+  h1 { font-size: clamp(2rem, 5vw, 3.2rem); margin: 0; }
+  main { width: min(64rem, calc(100% - 2.5rem)); margin: 1.5rem auto 3rem; }
+  nav, section { padding: clamp(1rem, 3vw, 2rem); background: var(--paper); border: 1px solid var(--line); border-radius: .85rem; margin-bottom: 1.2rem; }
+  section { scroll-margin-top: 1rem; }
+  h2 { margin-top: 0; }
+  a { color: var(--accent); text-underline-offset: .2em; }
+  nav ul { display: flex; flex-wrap: wrap; gap: .5rem 1.6rem; padding-left: 1.25rem; margin: 0; }
+  .flow { display: flex; flex-wrap: wrap; gap: 1rem; list-style: none; padding: 0; margin: 1.25rem 0 0; }
+  .flow li { flex: 1 1 12rem; border-top: .25rem solid var(--accent); padding: .75rem; background: #edf6f3; }
+  .flow strong { display: block; }
+  pre { padding: 1rem; border-radius: .5rem; background: var(--code); color: #f0f8fa; overflow: auto; line-height: 1.55; }
+  code { font-family: ui-monospace, monospace; }
+  p code, li code, td code { overflow-wrap: anywhere; }
+  .scroll { overflow-x: auto; margin: 1rem 0; }
+  table { width: 100%; border-collapse: collapse; }
+  caption { text-align: left; font-weight: 700; }
+  th, td { padding: .45rem .7rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  th { background: #edf6f3; }
+  details { margin: 1rem 0; border: 1px solid var(--line); border-radius: .5rem; padding: .65rem 1rem; }
+  summary { cursor: pointer; color: var(--accent); font-weight: 700; }
+  .note { padding: .65rem 1rem; border-left: .25rem solid var(--accent); background: #edf6f3; }
+  :focus-visible { outline: .2rem solid #b45200; outline-offset: .2rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ABNF パーサーの処理フロー</h1>
+  <p>文法の文字列から規則を作り、コマンドライン引数のサンプルを照合して、各規則に対応するバイト範囲を取得するまでを追います。</p>
+</header>
+<main>
+  <nav aria-label="目次">
+    <ul>
+      <li><a href="#console">実行の流れ</a></li>
+      <li><a href="#grammar">文法解析</a></li>
+      <li><a href="#input">引数のバイト化</a></li>
+      <li><a href="#matching">バイト列照合</a></li>
+      <li><a href="#result">一致結果</a></li>
+      <li><a href="#errors">エラーと実行方法</a></li>
+    </ul>
+  </nav>
+
+  <section id="console">
+    <h2>コンソールを実行すると起きること</h2>
+    <p><code>ABNFConsole/Program.cs</code> は最初に <code>word</code> 規則の構文木を <code>Console.WriteLine</code> で表示します。続いて引数用の文法を読み込み、固定のサンプル引数を照合します。照合結果は変数 <code>match</code> に入ります。画面に表示されるのは最初の <code>word</code> の構文木です。</p>
+    <ol class="flow" aria-label="データの流れ">
+      <li><strong>文法を読む</strong><code>AbnfParser.Parse</code> が文法文字列を規則の一覧へ変換</li>
+      <li><strong>入力を準備する</strong>引数の間に NUL を入れ、UTF-8 に変換</li>
+      <li><strong>入力全体を照合する</strong><code>AbnfByteParser.Parse</code> が開始規則を評価</li>
+      <li><strong>値を取り出す</strong><code>Offset</code> と <code>Length</code> で元のバイト列を切り出す</li>
+    </ol>
+  </section>
+
+  <section id="grammar">
+    <h2>文法文字列を構文木にする</h2>
+    <p><code>ReadRules</code> が規則名と定義演算子を読み、右辺を解析します。<code>=</code> は通常定義、<code>=/</code> は選択肢を追加する定義です。文法解析の段階では追加定義も独立した <code>AbnfRule</code> として、入力順に返ります。</p>
+    <pre><code>word = 1*3(ALPHA / DIGIT) ["-"] / "?"</code></pre>
+    <p>この右辺の最上位は <code>AbnfAlternation</code> です。左の選択肢は、英字または数字を 1〜3 回繰り返す式と、省略可能なハイフンを連結したものです。右の選択肢は文字列 <code>"?"</code> です。回数指定、連結、選択肢の順に強く結び付きます。</p>
+    <details>
+      <summary>読み取り位置と行末の扱い</summary>
+      <p>パーサーは現在位置から直接ソースを読みます。次の行がスペースまたはタブで始まる場合は、規則の途中にある改行や行末コメントを越えて照合すべき文法の続きを読みます。LF と CRLF はそれぞれ 1 回の改行として扱い、空でないテキストの末尾に LF がなければ解析時に補います。丸括弧と角括弧の入れ子は 256 段までです。</p>
+    </details>
+    <p>バイト列パーサーの初期化では、規則名を大小文字を区別せず解決します。追加定義を先行する通常定義にまとめ、明示的な定義がない <code>ALPHA</code>、<code>DIGIT</code>、<code>OCTET</code> などの基本規則を補います。</p>
+  </section>
+
+  <section id="input">
+    <h2>コマンドライン引数をバイト列にする</h2>
+    <p>サンプルは <code>--verbose</code>、<code>--output</code>、<code>out file.txt</code>、<code>input.txt</code> の 4 引数を使います。引数間の NUL は <code>0x00</code> の 1 バイトです。<code>out file.txt</code> の空白は引数の一部として保持されます。</p>
+    <pre><code>var tokens = new[] { "--verbose", "--output", "out file.txt", "input.txt" };
+var input = Encoding.UTF8.GetBytes(string.Join("\0", tokens));
+var match = new AbnfByteParser(cmdRule).Parse("arguments", input);</code></pre>
+    <div class="scroll" tabindex="0" aria-label="入力バイト列の範囲">
+      <table>
+        <caption>入力のバイト位置（全 41 バイト）</caption>
+        <thead><tr><th scope="col">開始位置</th><th scope="col">長さ</th><th scope="col">内容</th></tr></thead>
+        <tbody>
+          <tr><td>0</td><td>9</td><td><code>--verbose</code></td></tr>
+          <tr><td>9</td><td>1</td><td><code>NUL</code></td></tr>
+          <tr><td>10</td><td>8</td><td><code>--output</code></td></tr>
+          <tr><td>18</td><td>1</td><td><code>NUL</code></td></tr>
+          <tr><td>19</td><td>12</td><td><code>out file.txt</code></td></tr>
+          <tr><td>31</td><td>1</td><td><code>NUL</code></td></tr>
+          <tr><td>32</td><td>9</td><td><code>input.txt</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <details>
+      <summary>サンプルの ABNF 全文</summary>
+      <pre><code>arguments     = *(option NUL) operand *(NUL operand)
+option        = verbose / output
+verbose       = %s"-v" / %s"--verbose"
+output        = (%s"-o" / %s"--output") NUL filename
+
+operand       = operand-first *arg-byte
+filename      = 1*arg-byte
+operand-first = %x01-2C / %x2E-FF
+arg-byte      = %x01-FF
+NUL           = %x00</code></pre>
+      <p><code>arguments</code> はオプションを 0 回以上、位置引数を 1 個以上受け付けます。<code>--output</code> の値は <code>filename</code> に入ります。<code>operand-first</code> ではハイフンのバイト値 <code>0x2D</code> が範囲から外れるため、位置引数の先頭にハイフンは使えません。</p>
+    </details>
+  </section>
+
+  <section id="matching">
+    <h2>規則を評価して入力末尾までの経路を探す</h2>
+    <ol>
+      <li>開始規則 <code>arguments</code> と開始位置 <code>0</code> の組み合わせを評価待ちにします。</li>
+      <li>規則参照に達すると、参照先の規則と現在のバイト位置の組み合わせを取得し、その参照元を記録します。参照先が初出なら評価待ちに加えます。</li>
+      <li>規則に新しい終了位置が見つかると、その位置に対する最初の一致を保存し、参照元を再評価します。連結では直前の終了位置から次の要素を照合します。</li>
+      <li>開始規則の終了位置が入力長に達したら、対応する一致を返します。評価待ちがなくなっても末尾まで届かなければ <code>null</code> を返します。</li>
+    </ol>
+    <details>
+      <summary>左再帰の例と候補が増える順序</summary>
+      <pre><code>item = item "," DIGIT / DIGIT
+入力  = 1,2,3</code></pre>
+      <p>まず右側の <code>DIGIT</code> により、開始位置 0 から終了位置 1 までの一致ができます。この候補を参照できるようになると、左側の選択肢が <code>,2</code> を消費して終了位置 3 まで一致します。同様に <code>,3</code> まで進むと入力全体に一致します。評価中の状態を参照するときは、候補追加と列挙が重なるため、一致候補を一時的に配列へ退避します。</p>
+    </details>
+    <details>
+      <summary>反復・数値終端・割り当ての扱い</summary>
+      <ul>
+        <li>反復は入力が進んだ回数を数えます。空一致を使える経路では空一致で下限を補い、入力が進む候補を次の反復へ渡します。</li>
+        <li>連結では終了位置が同じ経路を 1 件に絞り、候補を入れるリストを交換して再利用します。子の一覧をつなぐ場合は前半を共有し、一致結果の要素を取得または列挙するときに配列化します。</li>
+        <li>文法から読み取った単一の数値や値の列は、各値がバイト範囲内なら事前にバイト列に変換します。範囲は入力の 1 バイトと数値の両端を直接比較します。たとえば <code>%xFE-100</code> には <code>FE</code> と <code>FF</code> が一致します。</li>
+      </ul>
+    </details>
+  </section>
+
+  <section id="result">
+    <h2>一致結果からオプションの値を取り出す</h2>
+    <p><code>Children</code> は、その規則から直接参照した規則の一致を照合順に保持します。以下の括弧内は <code>(Offset, Length)</code> の順です。<code>filename</code> と <code>operand</code> の下位ノードは省略しています。</p>
+    <pre><code>arguments (0, 41)
+├── option (0, 9)
+│   └── verbose (0, 9)
+├── NUL (9, 1)
+├── option (10, 21)
+│   └── output (10, 21)
+│       ├── NUL (18, 1)
+│       └── filename (19, 12)
+├── NUL (31, 1)
+└── operand (32, 9)</code></pre>
+    <p>サンプルで <code>--output</code> の値を取得するには、<code>option</code> → <code>output</code> → <code>filename</code> とたどり、UTF-8 の入力から該当バイトを取り出します。</p>
+    <pre><code>using System.Linq;
+using System.Text;
+
+// match と input は直前の照合結果と入力バイト列。
+var filename = match?.Children
+    .Where(child =&gt; child.RuleName == "option")
+    .SelectMany(option =&gt; option.Children)
+    .Where(child =&gt; child.RuleName == "output")
+    .SelectMany(output =&gt; output.Children)
+    .FirstOrDefault(child =&gt; child.RuleName == "filename");
+
+if (filename is not null)
+    Console.WriteLine(Encoding.UTF8.GetString(input, filename.Offset, filename.Length));</code></pre>
+    <p class="note">入力に日本語が含まれる場合も、元のバイト列に対して範囲を指定します。文字列の添字には UTF-8 のバイト位置をそのまま使えません。</p>
+  </section>
+
+  <section id="errors">
+    <h2>エラーの見分け方と実行方法</h2>
+    <div class="scroll" tabindex="0" aria-label="エラー条件と結果">
+      <table>
+        <thead><tr><th scope="col">条件</th><th scope="col">結果</th></tr></thead>
+        <tbody>
+          <tr><td>文法の括弧が閉じていない、反復の上限が下限を下回る</td><td><code>AbnfParseException</code>。<code>Line</code> と <code>Column</code> は 1 始まり</td></tr>
+          <tr><td>通常定義が重複、追加定義より前に通常定義がない、または開始規則が未定義</td><td><code>ArgumentException</code></td></tr>
+          <tr><td>照合中に未定義の規則参照に到達</td><td><code>InvalidOperationException</code></td></tr>
+          <tr><td>照合中に自由記述など未対応の式に到達</td><td><code>NotSupportedException</code></td></tr>
+          <tr><td>入力全体に一致する経路がない</td><td><code>null</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>リポジトリのルートで .NET 10 SDK を使います。ライブラリは <code>netstandard2.0</code> を対象とし、コンソールとテストは <code>net10.0</code> を対象とします。</p>
+    <pre><code>dotnet run --project ABNFConsole/ABNFConsole.csproj
+dotnet test ABNF.Tests/Abnf.Tests.csproj</code></pre>
+    <p>実装と設計の参照先は <a href="ABNFConsole/Program.cs">コンソールの使用例</a>、<a href="ABNF/Parsing/AbnfParser.cs">文法パーサー</a>、<a href="ABNF/Matching/AbnfByteParser.cs">バイト列パーサー</a>、<a href="design_doc.md">設計書</a>です。</p>
+  </section>
+</main>
+</body>
+</html>
