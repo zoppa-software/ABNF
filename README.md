@@ -49,3 +49,7 @@ dotnet run --project ABNFConsole/ABNFConsole.csproj
 ```
 
 実装の詳細は [設計ドキュメント](design_doc.md) を参照してください。
+
+## ライセンス
+
+このプロジェクトは [Apache License 2.0](LICENSE) の下で配布されています。
