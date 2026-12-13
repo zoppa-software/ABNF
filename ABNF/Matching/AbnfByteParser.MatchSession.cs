@@ -16,6 +16,7 @@ public sealed partial class AbnfByteParser
         /// <summary>初回評価または再評価を待つ照合状態を保持します。</summary>
         private readonly Queue<RuleState> _pending = [];
 
+        /// <summary>規則辞書と入力を受け取り、一度の照合に必要な状態を初期化します。</summary>
         public MatchSession(Dictionary<string, Rule> rules, ReadOnlyMemory<byte> source)
         {
             _rules = rules;
@@ -58,6 +59,7 @@ public sealed partial class AbnfByteParser
                         children is null ? Array.Empty<AbnfByteMatch>() : new MatchChildren(children)));
                     state.MatchEnds.Add(end);
 
+                    // 参照元を再評価する前に、差分照合を再開する位置を記録します。
                     if (state.MatchObservers is { } observers) {
                         foreach (var markChanged in observers.Values)
                             markChanged();
@@ -78,12 +80,14 @@ public sealed partial class AbnfByteParser
             _pending.Enqueue(state);
         }
 
+        /// <summary>参照先に新しい終了位置が追加されたときの通知と、再評価する参照元を登録します。</summary>
         private static void ObserveMatches(RuleState target, RuleState caller, object observer, Action markChanged)
         {
             target.Dependents.Add(caller);
             (target.MatchObservers ??= [])[observer] = markChanged;
         }
 
+        /// <summary>外側の丸括弧を順に外し、内側の式を取得します。</summary>
         private static AbnfExpression UnwrapGroup(AbnfExpression expression)
         {
             while (expression is AbnfGroup group)
@@ -91,6 +95,7 @@ public sealed partial class AbnfByteParser
             return expression;
         }
 
+        /// <summary>規則参照や反復を含まず、終端とその組み合わせだけで照合できる式か調べます。</summary>
         private static bool IsTerminalExpression(AbnfExpression expression) => expression switch
         {
             AbnfLiteral or AbnfNumeric => true,
@@ -172,6 +177,7 @@ public sealed partial class AbnfByteParser
         private Path[] MatchLiteral(AbnfLiteral literal, int offset) =>
             MatchesLiteral(literal, offset) ? [new Path(offset + literal.Value.Length, null)] : [];
 
+        /// <summary>指定位置からリテラルを比較し、設定に応じて ASCII の大小文字を区別します。</summary>
         private bool MatchesLiteral(AbnfLiteral literal, int offset)
         {
             var bytes = _source.Span.Slice(offset);
@@ -257,12 +263,14 @@ public sealed partial class AbnfByteParser
             private readonly ChildSequence? _left;
             private readonly ChildSequence? _right;
 
+            /// <summary>単一の子規則の結果を持つ列を作ります。</summary>
             public ChildSequence(AbnfByteMatch match)
             {
                 _match = match;
                 Count = 1;
             }
 
+            /// <summary>二つの列を、要素をコピーせずに一つの列として保持します。</summary>
             private ChildSequence(ChildSequence left, ChildSequence right)
             {
                 _left = left;
@@ -272,9 +280,11 @@ public sealed partial class AbnfByteParser
 
             public int Count { get; }
 
+            /// <summary>空の列を省き、既存の子の列を共有したまま照合順に連結します。</summary>
             public static ChildSequence? Concat(ChildSequence? left, ChildSequence? right) =>
                 left is null ? right : right is null ? left : new ChildSequence(left, right);
 
+            /// <summary>共有している子の列を、照合順に並んだ配列に展開します。</summary>
             public AbnfByteMatch[] ToArray()
             {
                 var result = new AbnfByteMatch[Count];
@@ -308,9 +318,11 @@ public sealed partial class AbnfByteParser
             public AbnfByteMatch this[int index] =>
                 (uint)index < (uint)Count ? _items.Value[index] : throw new ArgumentOutOfRangeException(nameof(index));
 
+            /// <summary>初回の列挙で子の配列を作り、照合順に列挙します。</summary>
             public IEnumerator<AbnfByteMatch> GetEnumerator() =>
                 ((IEnumerable<AbnfByteMatch>)_items.Value).GetEnumerator();
 
+            /// <summary>非ジェネリックの列挙にも、同じ順序の列挙子を返します。</summary>
             IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
         }
 

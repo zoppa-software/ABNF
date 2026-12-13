@@ -38,6 +38,14 @@ Console.WriteLine(match?.Length); // 11
 
 `AbnfCommandParser` は引数を NUL 文字で連結し、UTF-8 のバイト列として照合します。
 
+### 一致結果とエラーを扱う
+
+`AbnfByteMatch.Offset` は入力先頭からの 0 始まりのバイト位置、`Length` は一致したバイト数です。`Source.Slice(match.Offset, match.Length)` でその規則が一致した範囲を取り出せます。`Children` には、照合で直接参照した子規則の結果が順に入ります。`ToTreeString()` は規則名と一致範囲をツリー形式で表示します。
+
+文法エラーは `AbnfParseException` の `Line` と `Column` で確認できます。どちらも 1 始まりです。文法が正しく、入力全体に一致する経路がない場合は `null` が返ります。
+
+同じ文法で繰り返し照合する場合は、作成した `AbnfByteParser` を再利用できます。文法で定義していない `DIGIT`、`ALPHA`、`OCTET` などの基本規則は、組み込みの定義で補われます。
+
 ## ビルドとテスト
 
 .NET 10 SDK を用意し、リポジトリのルートで実行します。
@@ -48,7 +56,7 @@ dotnet test ABNF.Tests/Abnf.Tests.csproj
 dotnet run --project ABNFConsole/ABNFConsole.csproj
 ```
 
-実装の詳細は [設計ドキュメント](design_doc.md) を参照してください。
+実装の詳細は [設計ドキュメント](design_doc.md) または [図解版](design_doc.html) を参照してください。
 
 ## ライセンス
 

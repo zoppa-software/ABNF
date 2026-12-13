@@ -42,11 +42,21 @@ var match = parser.Parse("packet", bytes);
 
 ### 照合候補の管理
 
-- 規則と開始位置の組み合わせごとに状態を作り、到達した終了位置ごとに最初の一致を保持します。参照先に新しい終了位置が見つかると参照元を評価待ちのキューに入れるため、左再帰でも既知の一致から候補を広げられます。参照先が評価中の状態と同じ場合は、列挙中に一致が追加されるため、参照時点の候補を配列に退避します。
+- 規則と開始位置の組み合わせごとに状態を作り、到達した終了位置ごとに最初の一致を保持します。参照先に新しい終了位置が見つかると参照元を評価待ちのキューに入れるため、左再帰でも既知の一致から候補を広げられます。自己参照では、列挙を始める時点で確定した件数までを追加順に読み取ります。
 - 連結では直前の候補の終了位置から次の要素を照合します。終了位置が同じ候補は最初の 1 件を残し、要素間で候補リストと重複確認用の集合を再利用します。
 - 反復では入力を進めた回数と、空一致で下限を補えるかを経路ごとに管理します。次の反復には入力が進む経路を渡すため、上限なしの反復でも同じ位置にとどまり続けることを防げます。
 - 経路の連結では既存の子の列を共有します。一致結果の `Children` は、要素を初めて取得または列挙するときに配列化します。
 - 文法から読み込んだ数値の単一値と列は、各値がバイト範囲内なら照合用のバイト列に変換して保持します。呼び出し元が作った数値式の値の列は、照合時点の内容を使います。
+
+### 照合範囲の絞り込みと差分評価
+
+`Parse` は呼び出しごとに `MatchSession` を作ります。セッションは入力、規則ごとの候補、評価待ちキューを保持し、開始規則が入力末尾まで到達したときに一致結果を返します。開始規則の構造から必要な照合範囲を特定できる場合は、キューによる通常の照合に先立って次の処理を試みます。
+
+- 固定幅の前置・後置要素がある場合、それぞれの幅から、間の反復や右再帰が一致すべき範囲を計算します。
+- 2 つの上限付きフィールドを区切る位置が一意で、最初のフィールドが区切りをまたがない場合は、各フィールドの範囲を個別に照合します。
+- 上限付き反復では、残り回数をすべて最大幅で進めても要求された終了位置に届かない候補を省きます。
+
+通常の照合では、差分処理の対象となる規則参照に追加候補が見つかったとき、連結や反復の再開位置を記録します。反復で以前の経路より先に選ばれる候補が現れる場合は、影響を受けた位置以降を探索し直し、候補の順序を保ちます。高速化の適用条件を満たさない文法は、規則と位置ごとの候補を使って照合します。
 
 ## データモデル
 
@@ -95,7 +105,7 @@ var match = parser.Parse("packet", bytes);
 - [AbnfParser.cs](ABNF/Parsing/AbnfParser.cs) は入力の走査と構文解析を担当します。
 - [ABNF/Expressions/](ABNF/Expressions/) に規則と式の型を 1 ファイルずつ定義します。
 - [AbnfParseException.cs](ABNF/Parsing/AbnfParseException.cs) はエラー位置を保持します。
-- [ABNF/Matching/](ABNF/Matching/) にバイト列の照合処理と一致結果の型を置きます。
+- [AbnfByteParser.cs](ABNF/Matching/AbnfByteParser.cs) は公開 API と規則登録を担当します。照合処理は同じ `MatchSession` の部分クラスに分けています。基本式の照合と状態管理は [MatchSession.cs](ABNF/Matching/AbnfByteParser.MatchSession.cs)、範囲を先に絞る処理は [ExactMatching.cs](ABNF/Matching/AbnfByteParser.ExactMatching.cs)、連結と再帰は [Concatenation.cs](ABNF/Matching/AbnfByteParser.Concatenation.cs)、反復は [Repetition.cs](ABNF/Matching/AbnfByteParser.Repetition.cs) が担当します。
 - [ABNF/Compatibility/](ABNF/Compatibility/) に .NET Standard 2.0 向けの互換性コードを置きます。
 - [AbnfParserTests.cs](ABNF.Tests/AbnfParserTests.cs) は演算子の優先順位、継続行と追加定義、反復と終端、エラー位置を検証します。
 - [AbnfByteParserTests.cs](ABNF.Tests/AbnfByteParserTests.cs) は入力全体の一致、左再帰、反復時の子の順序、数値終端の境界値、不正な規則定義や参照を検証します。

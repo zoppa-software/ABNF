@@ -17,6 +17,7 @@ public sealed partial class AbnfByteParser
             return MatchBoundedOrDependentRepetition(repetition, offset, caller, stable);
         }
 
+        /// <summary>無制限の反復について、参照先の更新を追跡して既存の経路を再利用できる形か調べます。</summary>
         private RepeatedExpression? GetIncrementalRepetition(AbnfRepetition repetition, RuleState caller)
         {
             if (repetition.Maximum is not null)
@@ -52,12 +53,14 @@ public sealed partial class AbnfByteParser
             return CountTrackableReferences(element, caller) > 0 ? new RepeatedExpression(null, [], element) : null;
         }
 
+        /// <summary>すべての終端の選択肢が、成功時に少なくとも 1 バイト消費するか確認します。</summary>
         private static bool ConsumesInputOnEveryTerminalAlternative(AbnfExpression expression) =>
             UnwrapGroup(expression) is AbnfAlternation alternation
                 ? alternation.Alternatives.All(ConsumesInputOnEveryTerminalAlternative)
                 : GetFixedTerminal(expression) is { Width: > 0 };
 
-        // -1 は、評価中の規則自身への参照など、差分を追跡できない式です。
+        /// <summary>反復式の中で、更新通知を登録できる規則参照を数えます。</summary>
+        /// <returns>追跡できる参照の数です。評価中の規則への参照など、差分照合に対応しない式を含む場合は -1 です。</returns>
         private int CountTrackableReferences(AbnfExpression expression, RuleState caller)
         {
             expression = UnwrapGroup(expression);
@@ -87,14 +90,17 @@ public sealed partial class AbnfByteParser
             return count;
         }
 
+        /// <summary>反復中に参照でき、現在評価中の規則とは異なる規則を取得します。</summary>
         private Rule? GetRepeatedRule(AbnfReference reference, RuleState caller) =>
             _rules.TryGetValue(reference.Name, out var rule) && !ReferenceEquals(rule, caller.Rule) ? rule : null;
 
+        /// <summary>追跡済みの反復経路を更新し、呼び出し側に必要な一致候補を返します。</summary>
         private IEnumerable<Path> MatchUnboundedReferenceRepetition(
             RepeatedExpression repeated, int offset, RuleState caller, AbnfExpression? alternative) =>
             ExpandReferencedRepetition(repeated, caller, GetReferencedRepetition(repeated, offset, caller, alternative),
                 includeKnown: alternative is null);
 
+        /// <summary>反復式、開始位置、選択肢ごとに探索状態を取得し、初回は作成します。</summary>
         private static ReferencedRepetition GetReferencedRepetition(
             RepeatedExpression repeated, int offset, RuleState caller, AbnfExpression? alternative)
         {
@@ -129,6 +135,7 @@ public sealed partial class AbnfByteParser
             repetition.FirstChanged = steps.Count;
         }
 
+        /// <summary>既存の反復を変更位置から展開し直し、候補列をその場で更新します。</summary>
         private void AdvanceReferencedRepetition(
             RepeatedExpression repeated, RuleState caller, ReferencedRepetition repetition)
         {
@@ -138,6 +145,7 @@ public sealed partial class AbnfByteParser
             repetition.FirstChanged = repetition.Steps.Count;
         }
 
+        /// <summary>変更前の展開で確定していた候補を残し、それより後に発見した経路を取り除きます。</summary>
         private static void RewindReferencedRepetition(ReferencedRepetition repetition)
         {
             var steps = repetition.Steps;
@@ -145,6 +153,7 @@ public sealed partial class AbnfByteParser
             if (firstChanged == steps.Count)
                 return;
 
+            // 変更位置より前の展開から発見された候補には、まだ展開していないものも含まれます。
             var discoveredCount = firstChanged == 0 ? 1 : steps[firstChanged - 1].DiscoveredCount;
             // 最初の変化より後に発見した経路を捨て、候補の優先順を保ちます。
             for (var index = discoveredCount; index < steps.Count; index++)
@@ -152,6 +161,7 @@ public sealed partial class AbnfByteParser
             steps.RemoveRange(discoveredCount, steps.Count - discoveredCount);
         }
 
+        /// <summary>到達済みの一つの位置から反復を一回進め、新しい終了候補と参照先の通知を記録します。</summary>
         private void ExpandRepetitionStep(RepeatedExpression repeated, RuleState caller, ReferencedRepetition repetition, int index)
         {
             var steps = repetition.Steps;
@@ -189,6 +199,7 @@ public sealed partial class AbnfByteParser
             steps[index] = new RepetitionStep(path, target, steps.Count);
         }
 
+        /// <summary>現在も有効な探索位置の通知を受け、再開が必要な最初の位置を更新します。</summary>
         private static void MarkRepetitionStepChanged(ReferencedRepetition repetition, int index, int offset)
         {
             var steps = repetition.Steps;
@@ -246,6 +257,7 @@ public sealed partial class AbnfByteParser
                 nextPaths.Clear();
                 seen.Clear();
                 var canConsume = repetition.Maximum is null || count < repetition.Maximum;
+                // 残り回数をすべて最大幅で進めても、要求された終了位置に届かない経路を省きます。
                 var earliestPossibleEnd = maximumElementWidth > 0
                     ? (requiredEnd ?? _source.Length) - (repetition.Maximum!.Value - count) * maximumElementWidth : 0;
                 foreach (var (path, canPad) in paths) {

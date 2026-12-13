@@ -63,6 +63,7 @@ public sealed partial class AbnfByteParser
                 && sequence.Elements.Count > 0
                 && UnwrapGroup(sequence.Elements[0]) is AbnfRepetition first
                 && GetIncrementalRepetition(first, state) is { } firstRule) {
+                // 先頭の反復だけで、同じ無制限反復を続けた場合の到達位置をすべて探索できます。
                 var firstSuffix = 1;
                 while (first.Minimum.IsZero && firstSuffix < sequence.Elements.Count
                     && Equals(first, UnwrapGroup(sequence.Elements[firstSuffix])))
@@ -108,6 +109,7 @@ public sealed partial class AbnfByteParser
             return ReadMatches(target, end, start);
         }
 
+        /// <summary>先頭の反復と後続の各要素の候補を保持し、変更が伝わった位置から連結を評価します。</summary>
         private IEnumerable<Path> MatchRepetitionWithSuffixChain(
             AbnfConcatenation sequence, RepeatedExpression repeated, RuleState caller, int firstSuffix)
         {
@@ -126,6 +128,7 @@ public sealed partial class AbnfByteParser
                 firstChanged = GetFixedRepeatedRule(stage.Element, caller) is { } repeatedRule
                     ? AdvanceFixedRepetitionStage(stage, repeatedRule, caller, inputCount, firstChanged, readPath)
                     : AdvanceConcatenationStage(stage, caller, inputCount, firstChanged, readPath);
+                // この要素の候補列と、その変化が始まる位置を次の要素に引き継ぎます。
                 inputCount = stage.Paths.Count;
                 readPath = index => stage.Paths[index];
             }
@@ -138,6 +141,7 @@ public sealed partial class AbnfByteParser
             ConcatenationStage stage, RuleState caller, int inputCount, int firstChanged, Func<int, Path> readPath)
         {
             var start = Math.Min(firstChanged, stage.FirstChanged);
+            // OutputCounts には、各入力候補まで処理した時点の累計出力数が入ります。
             var retainedCount = start == 0 ? 0 : stage.OutputCounts[start - 1];
             for (var index = retainedCount; index < stage.Paths.Count; index++)
                 stage.Seen.Remove(stage.Paths[index].End);
@@ -158,11 +162,14 @@ public sealed partial class AbnfByteParser
             return retainedCount;
         }
 
+        /// <summary>入力を必ず進める固定幅の規則を、回数制限なしで繰り返す式か調べます。</summary>
         private Rule? GetFixedRepeatedRule(AbnfExpression expression, RuleState caller) =>
             UnwrapGroup(expression) is AbnfRepetition { Minimum.IsZero: true, Maximum: null } repetition
             && GetFixedChoice(repetition.Element) is { Terminal.Width: > 0, Rule: { } rule }
             && !ReferenceEquals(rule, caller.Rule) ? rule : null;
 
+        /// <summary>固定幅の反復を含む連結の一段を更新し、影響を受けない出力候補を再利用します。</summary>
+        /// <returns>更新前と共通する出力候補の先頭部分の件数です。</returns>
         private int AdvanceFixedRepetitionStage(
             ConcatenationStage stage, Rule rule, RuleState caller, int inputCount, int firstChanged, Func<int, Path> readPath)
         {
@@ -199,6 +206,7 @@ public sealed partial class AbnfByteParser
             return retainedCount;
         }
 
+        /// <summary>現在の候補を固定幅の規則で延長し、未確定の参照先か到達済みの位置で止めます。</summary>
         private void ExpandFixedRepetitionStage(
             ConcatenationStage stage, Rule rule, RuleState caller, int inputIndex, int outputIndex)
         {
@@ -220,6 +228,7 @@ public sealed partial class AbnfByteParser
             }
         }
 
+        /// <summary>連結の一要素を照合し、規則参照の場合は候補が増えたときの再評価を登録します。</summary>
         private IEnumerable<Path> MatchConcatenationElement(
             ConcatenationStage stage, RuleState caller, int offset, int index)
         {
@@ -363,6 +372,7 @@ public sealed partial class AbnfByteParser
             IReadOnlyList<AbnfExpression> elements, int offset, RuleState caller, Action<RuleState>? observeReference = null) =>
             MatchConcatenation(elements, [new Path(offset, null)], caller, observeReference: observeReference);
 
+        /// <summary>渡された候補から連結の残りを照合し、終了位置ごとに最初の経路を保持します。</summary>
         private IEnumerable<Path> MatchConcatenation(
             IReadOnlyList<AbnfExpression> elements, IEnumerable<Path> initialPaths, RuleState caller,
             int firstElement = 0, Action<RuleState>? observeReference = null)
@@ -394,6 +404,7 @@ public sealed partial class AbnfByteParser
             return paths;
         }
 
+        /// <summary>先行経路の探索結果を共有しながら、各開始候補から無制限の反復を展開します。</summary>
         private void MatchRepetitionFromPaths(AbnfExpression element, List<Path> paths,
             List<Path> results, HashSet<int> seen, RuleState caller, Action<RuleState>? observeReference)
         {
@@ -430,6 +441,7 @@ public sealed partial class AbnfByteParser
             public List<int>? RepetitionOwners { get; set; }
             public int ChangedOutput { get; set; } = int.MaxValue;
 
+            /// <summary>現在の経路に対応する通知から、再評価が必要な最初の入力位置と出力位置を記録します。</summary>
             public void MarkRepetitionChanged(int inputIndex, int outputIndex, int offset)
             {
                 if (outputIndex >= Paths.Count || Paths[outputIndex].End != offset

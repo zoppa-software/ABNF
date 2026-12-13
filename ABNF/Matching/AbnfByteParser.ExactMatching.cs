@@ -4,6 +4,8 @@ public sealed partial class AbnfByteParser
 {
     private sealed partial class MatchSession
     {
+        /// <summary>開始規則に、照合範囲を先に絞れる処理を適用します。</summary>
+        /// <returns>この処理で判定できた場合は true です。その場合、一致しなければ結果は null になります。false の場合は通常の照合に進みます。</returns>
         private bool TryMatchExactRoot(Rule root, out AbnfByteMatch? match)
         {
             match = null;
@@ -23,6 +25,7 @@ public sealed partial class AbnfByteParser
                     || !TryMatchBoundedRange(rule, repetition, 0, _source.Length, out match)))
                 return false;
 
+            // 直接照合した規則の外側に、途中でたどった別名規則のノードを戻します。
             if (match is not null && aliases is not null) {
                 for (var index = aliases.Count - 1; index >= 0; index--) {
                     match = new AbnfByteMatch(_source, aliases[index].Name, 0, _source.Length,
@@ -32,6 +35,8 @@ public sealed partial class AbnfByteParser
             return true;
         }
 
+        /// <summary>固定幅の前後要素や一意な区切りから、照合する範囲を先に確定します。</summary>
+        /// <returns>この処理で一致または不一致を判定できた場合は true、通常の照合が必要な場合は false です。</returns>
         private bool TryMatchRequiredSequence(Rule root, out AbnfByteMatch? match)
         {
             match = null;
@@ -55,6 +60,7 @@ public sealed partial class AbnfByteParser
                 && TryMatchVariableRightSuffix(root, field.Rule, right, sequence.Elements[1], out match))
                 return true;
 
+            // 固定幅の各要素が使うバイト数を両端から差し引き、フィールドに渡す区間を確定します。
             var parts = new FixedChoice[sequence.Elements.Count];
             var start = 0;
             var end = _source.Length;
@@ -98,6 +104,7 @@ public sealed partial class AbnfByteParser
             for (var index = 0; index < parts.Length; index++) {
                 if (index == field.Index) {
                     if (!omitField && fieldMatch is { } included) {
+                        // 連結に直接書かれた反復の結果は、その子規則を連結の子として追加します。
                         if (field.IsInline)
                             children.AddRange(included.Children);
                         else
@@ -121,6 +128,7 @@ public sealed partial class AbnfByteParser
             return true;
         }
 
+        /// <summary>連結を先頭から調べ、範囲を指定して照合できる最初の右再帰または上限付き反復を返します。</summary>
         private SequenceField? FindSequenceField(Rule root, AbnfConcatenation sequence)
         {
             for (var index = 0; index < sequence.Elements.Count; index++) {
@@ -144,6 +152,7 @@ public sealed partial class AbnfByteParser
             return null;
         }
 
+        /// <summary>1 バイトの区切りで分けられる 2 つの上限付きフィールドを、それぞれの範囲で照合します。</summary>
         private bool TryMatchSeparatedBoundedFields(Rule root, AbnfConcatenation sequence, out AbnfByteMatch? match)
         {
             match = null;
@@ -155,6 +164,7 @@ public sealed partial class AbnfByteParser
                 return false;
 
             var end = _source.Length - suffix.Width;
+            // 区切りが複数あるとフィールドの分割候補も複数になるため、通常の照合に戻します。
             var boundary = -1;
             for (var index = 0; index < end; index++) {
                 if (!MatchesFixedTerminal(separator.Terminal, index))
@@ -189,11 +199,13 @@ public sealed partial class AbnfByteParser
             return true;
         }
 
+        /// <summary>参照先が上限付き反復だけで構成される場合に、その規則と反復式を返します。</summary>
         private (Rule Rule, AbnfRepetition Repetition)? GetBoundedField(AbnfExpression expression) =>
             UnwrapGroup(expression) is AbnfReference reference
             && _rules.TryGetValue(reference.Name, out var rule) && GetBoundedRepetition(rule) is { } repetition
                 ? (rule, repetition) : null;
 
+        /// <summary>左フィールドの選択肢が区切り位置のバイトを消費できないことを確認します。</summary>
         private bool StopsAtSeparator(AbnfExpression expression, int boundary)
         {
             var element = UnwrapGroup(expression);
@@ -203,6 +215,7 @@ public sealed partial class AbnfByteParser
                     return false;
 
                 var terminal = fixedChoice.Terminal;
+                // 区切りを含み得るすべての開始位置を確認します。
                 for (var offset = Math.Max(0, boundary - terminal.Width + 1); offset <= boundary; offset++) {
                     if (terminal.Width <= _source.Length - offset && MatchesFixedTerminal(terminal, offset))
                         return false;
@@ -211,6 +224,7 @@ public sealed partial class AbnfByteParser
             return true;
         }
 
+        /// <summary>後続規則の終端候補から、右再帰が成立する最も手前の終了位置を選びます。</summary>
         private bool TryMatchVariableRightSuffix(
             Rule root, Rule field, (FixedTerminal Prefix, FixedTerminal Ending) shape,
             AbnfExpression suffix, out AbnfByteMatch? match)
@@ -249,6 +263,7 @@ public sealed partial class AbnfByteParser
             return true;
         }
 
+        /// <summary>固定幅の接頭辞で入力を進める自己参照と、固定幅の終了候補からなる右再帰を認識します。</summary>
         private (FixedTerminal Prefix, FixedTerminal Ending)? GetFixedRightRecursion(Rule rule)
         {
             if (rule.Alternatives.Count != 1
@@ -270,6 +285,7 @@ public sealed partial class AbnfByteParser
             return null;
         }
 
+        /// <summary>リテラルまたは文法解析で作った数値式から、照合に必要なバイト数を取得します。</summary>
         private static FixedTerminal? GetFixedTerminal(AbnfExpression expression) => UnwrapGroup(expression) switch
         {
             AbnfLiteral literal => new FixedTerminal(literal, literal.Value.Length),
@@ -278,6 +294,7 @@ public sealed partial class AbnfByteParser
             _ => null
         };
 
+        /// <summary>固定幅の終端式を取得し、規則参照なら一致結果に残す参照先の規則も返します。</summary>
         private FixedChoice? GetFixedChoice(AbnfExpression expression)
         {
             expression = UnwrapGroup(expression);
@@ -291,6 +308,7 @@ public sealed partial class AbnfByteParser
             return GetFixedTerminal(expression) is { } terminal ? new FixedChoice(terminal, referenced) : null;
         }
 
+        /// <summary>指定位置に固定幅の終端式が一致するか調べます。</summary>
         private bool MatchesFixedTerminal(FixedTerminal terminal, int offset) =>
             terminal.Expression is AbnfLiteral literal
                 ? MatchesLiteral(literal, offset)
@@ -315,10 +333,13 @@ public sealed partial class AbnfByteParser
             return match;
         }
 
+        /// <summary>規則の右辺が上限付き反復だけの場合に、その反復式を返します。</summary>
         private static AbnfRepetition? GetBoundedRepetition(Rule rule) =>
             rule.Alternatives.Count == 1 && UnwrapGroup(rule.Alternatives[0]) is AbnfRepetition { Maximum: not null } repetition
                 ? repetition : null;
 
+        /// <summary>固定幅の選択肢からなる上限付き反復を、指定区間全体に対して照合します。</summary>
+        /// <returns>指定区間で一致または不一致を判定できた場合は true、一般の反復照合が必要な場合は false です。</returns>
         private bool TryMatchBoundedRange(
             Rule root, AbnfRepetition repetition, int start, int end,
             out AbnfByteMatch? match, FixedChoice[]? surrounding = null)
@@ -384,6 +405,7 @@ public sealed partial class AbnfByteParser
             return true;
         }
 
+        /// <summary>参照先を評価し、指定した終了位置へ到達する反復経路のうち最初の一致を返します。</summary>
         private AbnfByteMatch? MatchBoundedRangeWithReferences(
             Rule rule, AbnfRepetition repetition, FixedChoice[] choices, int maximumWidth, int start, int end)
         {
@@ -414,6 +436,8 @@ public sealed partial class AbnfByteParser
             return null;
         }
 
+        /// <summary>変更された位置以降の探索を再開し、到達可能な位置の規則参照を評価待ちにします。</summary>
+        /// <returns>要求された終了位置に到達済みなら true です。</returns>
         private bool ScheduleBoundedChoices(
             RuleState root, FixedChoice[] choices, int maximum, BoundedSearch search, int requiredEnd)
         {
@@ -438,6 +462,7 @@ public sealed partial class AbnfByteParser
             return search.Seen.Contains(requiredEnd);
         }
 
+        /// <summary>一つの到達位置から次の反復候補を調べ、参照先の一致が増えたときの再開位置を登録します。</summary>
         private void ScheduleBoundedStep(
             RuleState root, FixedChoice[] choices, BoundedSearch search, BoundedSearchStep step, int index)
         {
@@ -457,6 +482,7 @@ public sealed partial class AbnfByteParser
             }
         }
 
+        /// <summary>反復の上限まで最長の選択肢を使う経路が、指定区間に一致するか調べます。</summary>
         private AbnfByteMatch? MatchSaturatedRepetition(Rule root, FixedTerminal terminal, Rule? referenced, int start, int end)
         {
             var width = terminal.Width;
@@ -491,12 +517,14 @@ public sealed partial class AbnfByteParser
             public HashSet<int> Seen { get; } = [offset];
             public int FirstChanged { get; set; }
 
+            /// <summary>まだ発見していない終了位置を、到達までの反復回数とともに記録します。</summary>
             public void Add(int nextOffset, int count)
             {
                 if (Seen.Add(nextOffset))
                     Steps.Add(new BoundedSearchStep(nextOffset, count));
             }
 
+            /// <summary>記録済みの探索位置に対する通知を受け、再探索が必要な最初の位置を更新します。</summary>
             public void MarkChanged(int index, int offset)
             {
                 if (index < Steps.Count && Steps[index].Offset == offset)

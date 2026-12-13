@@ -1,5 +1,12 @@
 namespace Abnf;
 
+// このファイルでは規則の登録と公開 API を扱います。
+// 照合処理は、1 回の Parse 呼び出しで使う MatchSession を責務ごとに分割しています。
+// 各ファイルの部分クラスは、同じ入力、照合候補、評価待ちキューを共有します。
+//   AbnfByteParser.MatchSession.cs   — 基本式の照合、評価キュー、一致結果の管理
+//   AbnfByteParser.ExactMatching.cs   — 照合範囲を先に絞れる場合の高速化
+//   AbnfByteParser.Concatenation.cs   — 連結と再帰の差分照合
+//   AbnfByteParser.Repetition.cs      — 反復の探索と候補管理
 /// <summary>解析済みの ABNF 規則を使ってバイト列を解析します。</summary>
 public sealed partial class AbnfByteParser
 {
@@ -60,6 +67,7 @@ public sealed partial class AbnfByteParser
     /// <param name="ruleName">解析を開始する規則名。ASCII の大小文字を区別しません。</param>
     /// <param name="source">解析するバイト列。</param>
     /// <returns>開始規則を根とする一致結果。入力全体に一致する経路が複数ある場合はそのうちの 1 件、不一致の場合は <see langword="null"/>。</returns>
+    /// <remarks>候補と再評価の状態は、この呼び出し専用のセッションに保持します。</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="ruleName"/> が <see langword="null"/> の場合。</exception>
     /// <exception cref="ArgumentException">開始規則が定義されていない場合。</exception>
     /// <exception cref="InvalidOperationException">解析中に未定義の規則を参照した場合。</exception>
